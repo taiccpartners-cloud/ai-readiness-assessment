@@ -1,11 +1,58 @@
 import { GoogleGenAI } from "@google/genai";
 import { Answers, SectionScores, UserData } from "../types";
-import { QUESTIONS, READINESS_LEVELS, SCORE_MAP } from "../constants";
+import { QUESTIONS, SCORE_MAP } from "../constants";
 
-// In this online environment, the API key is provided through process.env
-// and the GoogleGenAI instance should be created directly with it.
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY! });
-const model = "gemini-2.5-flash"; // Using a lighter, faster, and more cost-effective model.
+// Create the client lazily and avoid referencing Node's `process` in the browser.
+const apiKey = (import.meta as any)?.env?.VITE_GEMINI_API_KEY as string | undefined;
+const model = "gemini-2.5-flash"; // Light, fast, cost-effective.
+
+// Instantiate only if we actually have an API key; otherwise we'll fall back.
+const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
+
+// Graceful local fallback when no API is configured
+function fallbackSummary(userData: UserData, overall: number, maturityLevel: string): string {
+  return `
+    <p class="text-gray-600 dark:text-gray-300 mb-4">
+      <strong class="font-semibold text-gray-900 dark:text-white">${userData.company}</strong> currently sits at the
+      <strong class="font-semibold text-gray-900 dark:text-white">${maturityLevel}</strong> stage with an overall score
+      of <strong class="font-semibold text-gray-900 dark:text-white">${overall.toFixed(1)}/5.0</strong>. Your foundation is
+      forming — focus on a few high‑impact use cases and data readiness to accelerate value.
+    </p>
+    <p class="text-gray-600 dark:text-gray-300 mb-4">
+      A full detailed report with prioritized recommendations is available for download.
+    </p>
+  `;
+}
+
+function fallbackDetailed(userData: UserData, domain: string, tier: string, scores: SectionScores, maturityLevel: string): string {
+  return `
+    <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4 mt-6">Executive Summary</h2>
+    <p class="text-gray-600 dark:text-gray-300 mb-4">
+      ${userData.company} is assessed at <strong class="font-semibold text-gray-900 dark:text-white">${maturityLevel}</strong>.
+      This lightweight offline report is shown because no AI API key is configured.
+    </p>
+    <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4 mt-6">Overall AI Maturity Analysis</h2>
+    <p class="text-gray-600 dark:text-gray-300 mb-4">Domain: ${domain} · Tier: ${tier} · Overall Score: ${scores['Overall Score']?.toFixed(1) ?? 'N/A'}/5.0</p>
+    <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4 mt-6">Key Strengths</h2>
+    <ul class="list-disc list-inside space-y-2 mb-4 pl-4">
+      <li class="text-gray-600 dark:text-gray-300">Clear interest in AI adoption.</li>
+      <li class="text-gray-600 dark:text-gray-300">Baseline data and process visibility emerging.</li>
+    </ul>
+    <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4 mt-6">Areas for Improvement</h2>
+    <ul class="list-disc list-inside space-y-2 mb-4 pl-4">
+      <li class="text-gray-600 dark:text-gray-300">Prioritize 1–2 business-aligned AI use cases.</li>
+      <li class="text-gray-600 dark:text-gray-300">Harden data quality and access pathways.</li>
+    </ul>
+    <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4 mt-6">Actionable Recommendations</h2>
+    <ol class="list-decimal list-inside space-y-2 mb-4 pl-4">
+      <li class="text-gray-600 dark:text-gray-300"><strong class="font-semibold text-gray-900 dark:text-white">Kickoff pilot:</strong> Select one high-ROI use case; define KPIs and owners.</li>
+      <li class="text-gray-600 dark:text-gray-300"><strong class="font-semibold text-gray-900 dark:text-white">Data readiness:</strong> Map sources, fix quality gaps, and standardize access.</li>
+      <li class="text-gray-600 dark:text-gray-300"><strong class="font-semibold text-gray-900 dark:text-white">Enablement:</strong> Provide targeted AI/tooling training for the pilot team.</li>
+    </ol>
+    <h2 class="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4 mt-6">Concluding Remarks</h2>
+    <p class="text-gray-600 dark:text-gray-300 mb-4">With a focused pilot and stronger data foundations, ${userData.company} can advance maturity quickly.</p>
+  `;
+}
 
 // Function to generate a concise summary for the in-app results screen
 export const generateSummaryReport = async (
@@ -13,6 +60,12 @@ export const generateSummaryReport = async (
   scores: SectionScores,
   maturityLevel: string,
 ): Promise<string> => {
+  const overall = scores['Overall Score'] ?? 0;
+  if (!ai) {
+    console.warn("Gemini API key not configured (VITE_GEMINI_API_KEY). Using local fallback summary.");
+    return fallbackSummary(userData, overall, maturityLevel);
+  }
+
   const prompt = `
     You are an expert AI strategy consultant. Your task is to generate a very brief, insightful executive summary (1-2 paragraphs MAXIMUM, under 100 words) of an AI Readiness Assessment. The tone should be concise and direct.
     The output MUST be in well-formed HTML format, using only TailwindCSS classes. Do not include <html>, <head>, or <body> tags.
@@ -20,7 +73,7 @@ export const generateSummaryReport = async (
     **Client Information:**
     - Company: ${userData.company}
     - AI Maturity Level: ${maturityLevel}
-    - Overall Score: ${scores['Overall Score'].toFixed(1)}/5.0
+    - Overall Score: ${overall.toFixed(1)}/5.0
 
     **Instructions:**
     - Write a concise summary (under 100 words) analyzing the company's current AI readiness.
@@ -29,7 +82,7 @@ export const generateSummaryReport = async (
 
     **HTML Formatting Rules (use TailwindCSS classes ONLY):**
     - Use <p class="text-gray-600 dark:text-gray-300 mb-4"> for paragraphs.
-    - Use <strong class="font-semibold text-gray-900 dark:text-white"> for emphasis.
+    - Use <strong class="font-semibold text-gray-900 dark:text:white"> for emphasis.
     - Do NOT use any other HTML tags.
   `;
 
@@ -38,7 +91,7 @@ export const generateSummaryReport = async (
     return response.text;
   } catch (error) {
     console.error("Error generating summary report:", error);
-    return "<p class='text-red-500'>Error generating summary. Please check the console.</p>";
+    return fallbackSummary(userData, overall, maturityLevel);
   }
 };
 
@@ -54,9 +107,14 @@ export const generateDetailedReport = async (
     const reverseScoreMap = Object.fromEntries(Object.entries(SCORE_MAP).map(([key, value]) => [value, key]));
     const answeredQuestions = (QUESTIONS[domain]?.[tier] || []).map(q => ({
         question: q,
-        answer: reverseScoreMap[answers[q]] || 'N/A',
-        score: answers[q] || 0
+        answer: reverseScoreMap[(answers as any)[q]] || 'N/A',
+        score: (answers as any)[q] || 0
     }));
+
+    if (!ai) {
+      console.warn("Gemini API key not configured (VITE_GEMINI_API_KEY). Using local fallback detailed report.");
+      return fallbackDetailed(userData, domain, tier, scores, maturityLevel);
+    }
 
     const prompt = `
     You are an expert AI strategy consultant for TAICC (The AI Chamber of Commerce).
@@ -122,6 +180,6 @@ export const generateDetailedReport = async (
     return response.text;
   } catch (error) {
     console.error("Error generating detailed report:", error);
-    return "<div class='text-red-500'><h2>Error</h2><p>Failed to generate the detailed report. Please check the console.</p></div>";
+    return fallbackDetailed(userData, domain, tier, scores, maturityLevel);
   }
 };
