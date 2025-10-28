@@ -1,0 +1,5 @@
+{
+  "name": "AI Readiness Assessment",
+  "description": "An application to assess an organization's AI readiness, providing a detailed report and recommendations powered by the Gemini API. Users answer a series of questions to receive a score, a maturity level, and a downloadable, professional PDF summary.",
+  "requestFramePermissions": []
+}
